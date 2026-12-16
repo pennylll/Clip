@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -79,13 +79,16 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--san
   <style>
     .stage{margin-top:14px}
     .box{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
-    .box iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+    .box iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0}
+    /* 乾淨模式:播放器上下各放大 30%,YouTube 的標題與浮水印會落在被裁掉的黑邊上 */
+    .box.clean iframe{top:-30%;height:160%}
     .ph{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:#9aa8b3;font-size:.92rem}
     .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
     .ov{display:none}
     body.rec{overflow:hidden}
     body.rec .stage{position:fixed;inset:0;margin:0;z-index:20;background:#000;display:grid;place-items:center}
     body.rec .box{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100dvh*16/9));border-radius:0}
+    body.rec .box.clean iframe{pointer-events:none}
     body.rec .ov{position:absolute;inset:0;display:none;place-items:center;pointer-events:none}
     body.rec.idle .ov{display:grid}
     .ov button{pointer-events:auto;color:#fff;background:rgba(0,0,0,.62);border:2px solid rgba(255,255,255,.8)}
@@ -117,7 +120,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--san
   <ol class="tips">
     <li>載入片段,按「錄影模式」,手機轉成橫向。</li>
     <li>打開控制中心,開始螢幕錄影。</li>
-    <li>回到頁面點「開始」。到終點會自動暫停,再停止錄影。</li>
+    <li>回到頁面點「開始」。到終點會自動暫停,播放中點一下畫面也可以暫停,再停止錄影。</li>
     <li>到剪輯 App 裁掉前後多錄的部分。</li>
   </ol>
 
@@ -186,7 +189,7 @@ function fmtFull(t){
 
 var $=function(id){ return document.getElementById(id); };
 var f={url:$('url'),start:$('start'),end:$('end'),pre:$('pre'),post:$('post'),ctrl:$('ctrl')};
-var msgEl=$('msg'), infoEl=$('info'), boxEl=$('box'), playBtn=$('play'), recBtn=$('rec');
+var msgEl=$('msg'), infoEl=$('info'), boxEl=$('box'), stageEl=$('stage'), playBtn=$('play'), recBtn=$('rec');
 var ovPlay=$('ovPlay'), ovExit=$('ovExit'), ovNote=$('ovNote'), cmdEl=$('cmd'), copyBtn=$('copy');
 var player=null, ready=false, cfg=null, atEnd=false, poll=null, apiReady=false, pending=null;
 
@@ -273,6 +276,7 @@ function refreshOverlay(){
 function build(c){
   stopPoll(); ready=false; atEnd=false;
   if(player){ try{ player.destroy(); }catch(e){} player=null; }
+  boxEl.className='box'+(c.controls?'':' clean');
   boxEl.innerHTML='<div id="yt"></div>';
   var vars={playsinline:1,rel:0,iv_load_policy:3,controls:c.controls?1:0,disablekb:c.controls?0:1,start:Math.floor(c.from),end:Math.ceil(c.to)};
   if(location.protocol==='http:'||location.protocol==='https:') vars.origin=location.origin;
@@ -309,13 +313,28 @@ function playFromStart(){
   player.playVideo();
 }
 
+function fitRec(){
+  if(!document.body.classList.contains('rec')) return;
+  var cs=getComputedStyle(stageEl);
+  var w=stageEl.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
+  var h=stageEl.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0);
+  var bw=Math.max(0,Math.min(w,h*16/9));
+  boxEl.style.width=bw+'px';
+  boxEl.style.height=(bw*9/16)+'px';
+}
 function enterRec(){
   if(!ready) return;
   document.body.classList.add('rec');
   window.scrollTo(0,0);
   refreshOverlay();
+  fitRec();
+  requestAnimationFrame(fitRec);
 }
-function exitRec(){ document.body.classList.remove('rec'); }
+function exitRec(){
+  document.body.classList.remove('rec');
+  boxEl.style.width='';
+  boxEl.style.height='';
+}
 
 $('form').addEventListener('submit',function(ev){
   ev.preventDefault();
@@ -336,6 +355,14 @@ ovPlay.addEventListener('click',playFromStart);
 recBtn.addEventListener('click',enterRec);
 ovExit.addEventListener('click',exitRec);
 document.addEventListener('keydown',function(e){ if(e.key==='Escape') exitRec(); });
+window.addEventListener('resize',fitRec);
+window.addEventListener('orientationchange',function(){ setTimeout(fitRec,300); });
+if(window.visualViewport) window.visualViewport.addEventListener('resize',fitRec);
+stageEl.addEventListener('click',function(e){
+  if(!document.body.classList.contains('rec')||document.body.classList.contains('idle')) return;
+  if(e.target.closest&&e.target.closest('button')) return;
+  try{ player.pauseVideo(); }catch(err){}
+});
 
 copyBtn.addEventListener('click',function(){
   var t=cmdEl.textContent;
