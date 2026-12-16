@@ -64,7 +64,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--san
     </div>
     <div class="row">
       <label for="pre">前面緩衝(秒)
-        <input id="pre" type="number" min="0" max="30" step="1" inputmode="decimal" value="2">
+        <input id="pre" type="number" min="0" max="30" step="1" inputmode="decimal" value="5">
       </label>
       <label for="post">後面緩衝(秒)
         <input id="post" type="number" min="0" max="30" step="1" inputmode="decimal" value="2">
@@ -89,6 +89,9 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--san
     body.rec .stage{position:fixed;inset:0;margin:0;z-index:20;background:#000;display:grid;place-items:center}
     body.rec .box{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100dvh*16/9));border-radius:0}
     body.rec .box.clean iframe{pointer-events:none}
+    .cur{display:none}
+    body.rec .cur{display:block;position:absolute;inset:0;background:#000;pointer-events:none;opacity:1}
+    body.rec .cur.off{opacity:0;transition:opacity .15s}
     body.rec .ov{position:absolute;inset:0;display:none;place-items:center;pointer-events:none}
     body.rec.idle .ov{display:grid}
     .ov button{pointer-events:auto;color:#fff;background:rgba(0,0,0,.62);border:2px solid rgba(255,255,255,.8)}
@@ -98,6 +101,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--san
   </style>
   <section class="stage" id="stage" aria-label="播放器">
     <div class="box" id="box"><div class="ph">載入片段後,播放器會顯示在這裡。</div></div>
+    <div class="cur" id="cur"></div>
     <div class="ov" id="ov">
       <button type="button" class="x" id="ovExit">離開錄影模式</button>
       <button type="button" class="big" id="ovPlay">▶ 開始</button>
@@ -254,15 +258,23 @@ function updateCmd(c){
     '" -S "res:1080,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "clip.%(ext)s" "https://www.youtube.com/watch?v='+c.id+'"';
 }
 
+var curEl=$('cur'), revealed=false;
+function curtain(on){
+  revealed=!on;
+  curEl.classList.toggle('off',!on);
+}
 function stopPoll(){ if(poll){ clearInterval(poll); poll=null; } }
 function startPoll(){
   stopPoll();
   poll=setInterval(function(){
     if(!ready||!player||!cfg) return;
     try{
-      if(player.getPlayerState()===1 && player.getCurrentTime()>=cfg.to-0.05){
+      var st=player.getPlayerState();
+      if(!revealed && st===1 && player.getCurrentTime()>=cfg.start-0.05) curtain(false);
+      if(st===1 && player.getCurrentTime()>=cfg.to-0.05){
         atEnd=true;
         player.pauseVideo();
+        if(!cfg.controls) curtain(true);
       }
     }catch(e){}
   },100);
@@ -309,6 +321,7 @@ function onError(e){
 function playFromStart(){
   if(!ready||!player||!cfg) return;
   atEnd=false;
+  if(cfg.controls) curtain(false); else curtain(true);
   player.seekTo(cfg.from,true);
   player.playVideo();
 }
@@ -325,6 +338,7 @@ function fitRec(){
 function enterRec(){
   if(!ready) return;
   document.body.classList.add('rec');
+  if(cfg&&!cfg.controls) curtain(true); else curtain(false);
   window.scrollTo(0,0);
   refreshOverlay();
   fitRec();
