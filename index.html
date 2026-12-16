@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Clips</title>
+<style>
+/* 版面:單欄工具頁,播放器在表單下方;錄影模式時播放器改成全螢幕黑底 */
+:root{
+  --bg:#edf1f4; --surface:#ffffff; --ink:#13202b; --muted:#566774; --line:#cdd7de;
+  --accent:#0a6c70; --accent-ink:#ffffff; --warn:#b3402a; --ok:#1d6b3b;
+  --sans:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e151b; --surface:#16212a; --ink:#e7eef3; --muted:#9bacb9; --line:#2a3a47; --accent:#52c2c6; --accent-ink:#06282a; --warn:#ff9078; --ok:#7bd69b; color-scheme:dark;}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+</style>
+</head>
+<body class="idle">
+<main class="app">
+  <style>
+    .app{max-width:560px;margin:0 auto;padding:16px 16px calc(32px + env(safe-area-inset-bottom))}
+    h1{font-size:1.35rem;margin:8px 0 2px;text-wrap:balance}
+    .sub{margin:0 0 16px;color:var(--muted);font-size:.92rem}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:12px}
+    label{display:grid;gap:4px;font-size:.88rem;color:var(--muted)}
+    input[type=text],input[type=number]{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+    input.mono{font-family:var(--mono)}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:.92rem}
+    .check input{width:22px;height:22px;flex:none}
+    button{min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+    button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+    .msg{min-height:1.4em;margin:0;font-size:.92rem}
+    .msg.err{color:var(--warn)}
+    .msg.ok{color:var(--ok)}
+    .info{margin:0;font-family:var(--mono);font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}
+  </style>
+
+  <h1>Clips</h1>
+  <p class="msg err" id="fileWarn" hidden>你是直接開啟檔案,YouTube 播放器會出現 Error 153。請把這個頁面放到 https 網址再使用。</p>
+
+  <form class="card" id="form" autocomplete="off">
+    <label for="url">YouTube 網址
+      <input id="url" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." autocapitalize="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <label for="start">起點
+        <input id="start" class="mono" type="text" placeholder="38:05" autocapitalize="off" spellcheck="false">
+      </label>
+      <label for="end">終點
+        <input id="end" class="mono" type="text" placeholder="38:11" autocapitalize="off" spellcheck="false">
+      </label>
+    </div>
+    <div class="row">
+      <label for="pre">前面緩衝(秒)
+        <input id="pre" type="number" min="0" max="30" step="1" inputmode="decimal" value="2">
+      </label>
+      <label for="post">後面緩衝(秒)
+        <input id="post" type="number" min="0" max="30" step="1" inputmode="decimal" value="2">
+      </label>
+    </div>
+    <label class="check" for="ctrl"><input id="ctrl" type="checkbox">顯示 YouTube 控制列</label>
+    <button class="primary" type="submit" id="load">載入片段</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    <p class="info" id="info"></p>
+  </form>
+
+  <style>
+    .stage{margin-top:14px}
+    .box{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+    .box iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+    .ph{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:#9aa8b3;font-size:.92rem}
+    .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+    .ov{display:none}
+    body.rec{overflow:hidden}
+    body.rec .stage{position:fixed;inset:0;margin:0;z-index:20;background:#000;display:grid;place-items:center}
+    body.rec .box{width:min(100vw,calc(100vh*16/9));width:min(100vw,calc(100dvh*16/9));border-radius:0}
+    body.rec .ov{position:absolute;inset:0;display:none;place-items:center;pointer-events:none}
+    body.rec.idle .ov{display:grid}
+    .ov button{pointer-events:auto;color:#fff;background:rgba(0,0,0,.62);border:2px solid rgba(255,255,255,.8)}
+    .ov .big{min-height:64px;padding:0 30px;font-size:1.1rem}
+    .ov .x{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));min-height:40px;border-width:1px}
+    .ov .note{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));margin:0;text-align:center;color:#fff;font-size:.9rem;text-shadow:0 1px 3px #000}
+  </style>
+  <section class="stage" id="stage" aria-label="播放器">
+    <div class="box" id="box"><div class="ph">載入片段後,播放器會顯示在這裡。</div></div>
+    <div class="ov" id="ov">
+      <button type="button" class="x" id="ovExit">離開錄影模式</button>
+      <button type="button" class="big" id="ovPlay">▶ 開始</button>
+      <p class="note" id="ovNote"></p>
+    </div>
+  </section>
+  <div class="btns">
+    <button type="button" id="play" disabled>▶ 從起點播放</button>
+    <button type="button" id="rec" disabled>錄影模式</button>
+  </div>
+
+  <style>
+    .tips{margin:18px 0 0;padding-left:1.3em;color:var(--muted);font-size:.9rem}
+    .tips li{margin:4px 0}
+    details.card{margin-top:14px}
+    summary{cursor:pointer;font-weight:600}
+    pre.cmd{margin:0;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:.8rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+    .note2{margin:14px 0 0;color:var(--muted);font-size:.85rem}
+  </style>
+  <ol class="tips">
+    <li>載入片段,按「錄影模式」,手機轉成橫向。</li>
+    <li>打開控制中心,開始螢幕錄影。</li>
+    <li>回到頁面點「開始」。到終點會自動暫停,再停止錄影。</li>
+    <li>到剪輯 App 裁掉前後多錄的部分。</li>
+  </ol>
+
+  <details class="card">
+    <summary>產生電腦用的 yt-dlp 指令(選用)</summary>
+    <pre class="cmd" id="cmd">載入片段後會顯示指令。</pre>
+    <button type="button" id="copy">複製指令</button>
+  </details>
+
+  <p class="note2">還在直播中、尚未處理完的回放、會員限定、私人或禁止嵌入的影片,可能無法播放。</p>
+</main>
+
+<script>
+(function(){
+'use strict';
+
+/* pure:start */
+function parseVideoId(input){
+  var s=(input||'').trim();
+  if(/^[\w-]{11}$/.test(s)) return s;
+  var u;
+  try{ u=new URL(s.indexOf('://')>-1?s:'https://'+s); }catch(e){ return null; }
+  var host=u.hostname.replace(/^www\./,'').replace(/^m\./,'');
+  var id=null;
+  if(host==='youtu.be'){ id=u.pathname.slice(1).split('/')[0]; }
+  else if(/(^|\.)youtube(-nocookie)?\.com$/.test(host)){
+    if(u.pathname==='/watch'){ id=u.searchParams.get('v'); }
+    else{ var m=u.pathname.match(/^\/(?:live|embed|shorts|v)\/([\w-]{11})/); if(m) id=m[1]; }
+  }
+  return (id&&/^[\w-]{11}$/.test(id))?id:null;
+}
+function parseTime(v){
+  if(v==null) return null;
+  v=String(v).trim().toLowerCase().replace(/\s+/g,'');
+  if(!v) return null;
+  if(/^\d+(\.\d+)?s?$/.test(v)) return parseFloat(v);
+  var m=v.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s?)?$/);
+  if(m&&(m[1]||m[2]||m[3])) return (+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0);
+  if(v.indexOf(':')>-1){
+    var parts=v.split(':');
+    if(parts.length>3) return null;
+    for(var i=0;i<parts.length;i++){ if(!/^\d+(\.\d+)?$/.test(parts[i])) return null; }
+    return parts.reduce(function(a,p){return a*60+parseFloat(p);},0);
+  }
+  return null;
+}
+function parseUrlStart(input){
+  try{
+    var s=(input||'').trim();
+    var u=new URL(s.indexOf('://')>-1?s:'https://'+s);
+    var t=u.searchParams.get('t')||u.searchParams.get('start');
+    return t?parseTime(t):null;
+  }catch(e){ return null; }
+}
+function pad(n){ return String(n).padStart(2,'0'); }
+function fmt(t){
+  t=Math.max(0,Math.floor(t));
+  var h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60;
+  return h?h+':'+pad(m)+':'+pad(s):m+':'+pad(s);
+}
+function fmtFull(t){
+  t=Math.max(0,Math.floor(t));
+  return pad(Math.floor(t/3600))+':'+pad(Math.floor(t%3600/60))+':'+pad(t%60);
+}
+/* pure:end */
+
+var $=function(id){ return document.getElementById(id); };
+var f={url:$('url'),start:$('start'),end:$('end'),pre:$('pre'),post:$('post'),ctrl:$('ctrl')};
+var msgEl=$('msg'), infoEl=$('info'), boxEl=$('box'), playBtn=$('play'), recBtn=$('rec');
+var ovPlay=$('ovPlay'), ovExit=$('ovExit'), ovNote=$('ovNote'), cmdEl=$('cmd'), copyBtn=$('copy');
+var player=null, ready=false, cfg=null, atEnd=false, poll=null, apiReady=false, pending=null;
+
+if(location.protocol==='file:') $('fileWarn').hidden=false;
+
+function say(text,kind){ msgEl.textContent=text||''; msgEl.className='msg'+(kind?' '+kind:''); }
+
+/* 載入 YouTube IFrame API */
+window.onYouTubeIframeAPIReady=function(){
+  apiReady=true;
+  if(pending){ var c=pending; pending=null; build(c); }
+};
+var tag=document.createElement('script');
+tag.src='https://www.youtube.com/iframe_api';
+tag.async=true;
+tag.onerror=function(){ say('無法載入 YouTube 播放器腳本。請確認網路,或是否有廣告攔截器擋住 youtube.com。','err'); };
+document.head.appendChild(tag);
+
+/* 從網址列還原上次的設定 */
+try{
+  var q=new URLSearchParams(location.search);
+  if(q.get('v')) f.url.value=q.get('v');
+  if(q.get('s')) f.start.value=q.get('s');
+  if(q.get('e')) f.end.value=q.get('e');
+  if(q.get('pre')!==null) f.pre.value=q.get('pre');
+  if(q.get('post')!==null) f.post.value=q.get('post');
+  f.ctrl.checked=q.get('c')==='1';
+}catch(e){}
+
+function readForm(){
+  var id=parseVideoId(f.url.value);
+  if(!id) return {error:'看不出影片 ID。請貼完整的 YouTube 網址,支援 watch、youtu.be、live、shorts 格式。'};
+  var start=parseTime(f.start.value);
+  if(start==null){
+    start=parseUrlStart(f.url.value);
+    if(start!=null) f.start.value=fmt(start);
+  }
+  if(start==null) return {error:'請輸入起點,例如 38:05 或 2285。'};
+  var end=parseTime(f.end.value);
+  if(end==null) return {error:'請輸入終點,例如 38:11 或 2291。'};
+  if(end<=start) return {error:'終點要比起點晚。'};
+  var clamp=function(v){ var n=parseFloat(v); return isFinite(n)?Math.min(30,Math.max(0,n)):0; };
+  var pre=clamp(f.pre.value), post=clamp(f.post.value);
+  return {id:id,start:start,end:end,pre:pre,post:post,from:Math.max(0,start-pre),to:end+post,controls:f.ctrl.checked};
+}
+
+function saveQuery(c){
+  try{
+    var p=new URLSearchParams();
+    p.set('v',f.url.value.trim());
+    p.set('s',f.start.value.trim());
+    p.set('e',f.end.value.trim());
+    p.set('pre',String(c.pre));
+    p.set('post',String(c.post));
+    if(c.controls) p.set('c','1');
+    history.replaceState(null,'','?'+p.toString());
+  }catch(e){}
+}
+
+function updateCmd(c){
+  cmdEl.textContent='yt-dlp --download-sections "*'+fmtFull(c.from)+'-'+fmtFull(Math.ceil(c.to))+
+    '" -S "res:1080,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "clip.%(ext)s" "https://www.youtube.com/watch?v='+c.id+'"';
+}
+
+function stopPoll(){ if(poll){ clearInterval(poll); poll=null; } }
+function startPoll(){
+  stopPoll();
+  poll=setInterval(function(){
+    if(!ready||!player||!cfg) return;
+    try{
+      if(player.getPlayerState()===1 && player.getCurrentTime()>=cfg.to-0.05){
+        atEnd=true;
+        player.pauseVideo();
+      }
+    }catch(e){}
+  },100);
+}
+
+function refreshOverlay(){
+  ovPlay.textContent=atEnd?'↻ 再播一次':'▶ 開始';
+  ovNote.textContent=atEnd?'已到終點。可以停止錄影。':'先開始螢幕錄影,再點「開始」。';
+}
+
+function build(c){
+  stopPoll(); ready=false; atEnd=false;
+  if(player){ try{ player.destroy(); }catch(e){} player=null; }
+  boxEl.innerHTML='<div id="yt"></div>';
+  var vars={playsinline:1,rel:0,iv_load_policy:3,controls:c.controls?1:0,disablekb:c.controls?0:1,start:Math.floor(c.from),end:Math.ceil(c.to)};
+  if(location.protocol==='http:'||location.protocol==='https:') vars.origin=location.origin;
+  player=new YT.Player('yt',{videoId:c.id,playerVars:vars,events:{onReady:onReady,onStateChange:onState,onError:onError}});
+}
+
+function onReady(){
+  ready=true;
+  playBtn.disabled=false;
+  recBtn.disabled=false;
+  say('已載入。按「從起點播放」,或進入錄影模式。','ok');
+  refreshOverlay();
+  startPoll();
+}
+
+function onState(e){
+  if(e.data===0) atEnd=true;
+  var playing=(e.data===1||e.data===3);
+  document.body.classList.toggle('idle',!playing);
+  refreshOverlay();
+}
+
+var ERR={2:'影片 ID 無效。',5:'播放器發生錯誤,請重新整理後再試。',100:'找不到這支影片,可能已刪除或設為私人。',101:'影片擁有者不允許嵌入播放。',150:'影片擁有者不允許嵌入播放。',153:'播放器缺少來源資訊(Error 153)。請用 https 網址開啟這個頁面,不要直接開啟檔案。'};
+function onError(e){
+  say((ERR[e.data]||('播放器錯誤代碼 '+e.data+'。'))+' 會員限定、私人或還在直播的影片可能無法播放。','err');
+  playBtn.disabled=true;
+  recBtn.disabled=true;
+}
+
+function playFromStart(){
+  if(!ready||!player||!cfg) return;
+  atEnd=false;
+  player.seekTo(cfg.from,true);
+  player.playVideo();
+}
+
+function enterRec(){
+  if(!ready) return;
+  document.body.classList.add('rec');
+  window.scrollTo(0,0);
+  refreshOverlay();
+}
+function exitRec(){ document.body.classList.remove('rec'); }
+
+$('form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  var c=readForm();
+  if(c.error){ say(c.error,'err'); return; }
+  cfg=c;
+  playBtn.disabled=true;
+  recBtn.disabled=true;
+  say('載入中…');
+  infoEl.textContent='區段 '+fmt(c.start)+' → '+fmt(c.end)+',長度 '+Math.round(c.end-c.start)+' 秒;含緩衝實際播放 '+fmt(c.from)+' → '+fmt(c.to);
+  updateCmd(c);
+  saveQuery(c);
+  if(apiReady) build(c); else pending=c;
+});
+
+playBtn.addEventListener('click',playFromStart);
+ovPlay.addEventListener('click',playFromStart);
+recBtn.addEventListener('click',enterRec);
+ovExit.addEventListener('click',exitRec);
+document.addEventListener('keydown',function(e){ if(e.key==='Escape') exitRec(); });
+
+copyBtn.addEventListener('click',function(){
+  var t=cmdEl.textContent;
+  if(t.indexOf('yt-dlp')!==0){ say('請先載入片段。','err'); return; }
+  var fallback=function(){
+    var r=document.createRange(); r.selectNodeContents(cmdEl);
+    var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    say('已選取指令,請長按選擇「拷貝」。','ok');
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){ say('已複製指令。','ok'); },fallback);
+  }else{ fallback(); }
+});
+
+refreshOverlay();
+})();
+</script>
+</body>
+</html>
