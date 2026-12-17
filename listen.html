@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Listen</title>
+<style>
+:root{
+  --bg:#edf1f4; --surface:#ffffff; --ink:#13202b; --muted:#566774; --line:#cdd7de;
+  --accent:#0a6c70; --accent-ink:#ffffff; --warn:#b3402a; --ok:#1d6b3b;
+  --sans:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e151b; --surface:#16212a; --ink:#e7eef3; --muted:#9bacb9; --line:#2a3a47; --accent:#52c2c6; --accent-ink:#06282a; --warn:#ff9078; --ok:#7bd69b; color-scheme:dark;}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+.app{max-width:520px;margin:0 auto;padding:12px}
+body.pip{padding:10px}
+.top{display:flex;gap:8px}
+.top input{flex:1;min-width:0}
+input[type=text],input[type=number],select{min-height:34px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=number]{width:3.6em;text-align:center}
+button{min-height:34px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,.bar:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.msg{margin:6px 0 0;min-height:1.3em;font-size:.86rem;color:var(--muted)}
+.msg.err{color:var(--warn)}
+.msg.ok{color:var(--ok)}
+.panel{display:grid;gap:10px;margin-top:8px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+body.pip .panel{margin:0;border:0;background:transparent;padding:0}
+.clock{display:flex;align-items:baseline;gap:6px;font:600 1.7rem/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.clock .sep,.clock .d{color:var(--muted);font-size:1.05rem}
+.clock .st{margin-left:auto;font:500 .8rem var(--sans);color:var(--muted)}
+.bar{position:relative;height:26px;cursor:pointer;touch-action:none;user-select:none}
+.bar::before{content:"";position:absolute;left:0;right:0;top:10px;height:6px;border-radius:3px;background:var(--line)}
+.fill{position:absolute;left:0;top:10px;height:6px;border-radius:3px;background:var(--accent);width:0}
+.thumb{position:absolute;top:5px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);left:0}
+.mark{position:absolute;top:2px;width:3px;height:22px;margin-left:-1px;border-radius:2px;background:var(--warn);opacity:.9;pointer-events:none}
+.tip{position:absolute;bottom:28px;transform:translateX(-50%);padding:2px 6px;border-radius:5px;background:var(--ink);color:var(--bg);font:600 .75rem var(--mono);white-space:nowrap;pointer-events:none;display:none}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl .grow{flex:1;min-width:6em}
+.ctl input[type=range]{width:90px}
+.pinbtn{flex:none}
+.opts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;color:var(--muted);font-size:.86rem}
+.opts label{display:flex;align-items:center;gap:5px}
+.check input{width:18px;height:18px}
+.pinhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pinhead button{min-height:28px;padding:0 8px;font-size:.82rem;margin-left:4px}
+.pins{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:42vh;overflow:auto}
+body.pip .pins{max-height:none}
+.pins li{display:grid;grid-template-columns:auto 1fr auto auto;gap:6px;align-items:center}
+.pins .t{font-family:var(--mono);min-width:4.6em;color:var(--accent);background:var(--bg)}
+.pins .note{min-width:0;width:100%}
+.pins .lnk{display:inline-flex;align-items:center;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:7px;color:var(--ink);text-decoration:none;font-weight:600;font-size:.82rem}
+.pins .lnk:hover{border-color:var(--accent)}
+.pins .x{min-height:28px;padding:0 8px;color:var(--muted)}
+.empty{color:var(--muted);font-size:.86rem;margin:0}
+.help{margin:0;color:var(--muted);font-size:.78rem;line-height:1.6}
+kbd{font:600 .75rem var(--mono);padding:0 4px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.vbox{position:relative;margin-top:10px;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+.vbox iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;pointer-events:none}
+.vbox.off{position:fixed;right:0;bottom:0;width:4px;height:4px;margin:0;opacity:.01;border-radius:0;pointer-events:none}
+</style>
+</head>
+<body>
+<main class="app">
+  <form id="form" class="top" autocomplete="off">
+    <input id="url" type="text" inputmode="url" placeholder="貼上 YouTube 直播回放網址" aria-label="YouTube 網址">
+    <button id="load" class="primary" type="submit">載入</button>
+  </form>
+  <p id="msg" class="msg" role="status"></p>
+
+  <div id="host">
+  <section id="panel" class="panel" aria-label="控制面板">
+    <div class="clock"><span id="cur">0:00</span><span class="sep">/</span><span id="dur" class="d">--:--</span><span id="st" class="st"></span></div>
+    <div id="bar" class="bar" tabindex="-1" aria-label="時間軸">
+      <div id="fill" class="fill"></div><div id="marks"></div><div id="thumb" class="thumb"></div><div id="tip" class="tip"></div>
+    </div>
+    <div class="ctl">
+      <button id="b10" type="button" title="倒退 10 秒 (J)">⏪ 10</button>
+      <button id="bplay" type="button" title="播放 / 暫停 (空白鍵)" style="min-width:3.2em">▶</button>
+      <button id="f10" type="button" title="快轉 10 秒 (L)">10 ⏩</button>
+      <select id="rate" title="速度 ( [ / ] )" aria-label="播放速度">
+        <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+      </select>
+      <input id="vol" type="range" min="0" max="100" value="100" title="音量 (↑ / ↓)" aria-label="音量">
+    </div>
+    <div class="ctl">
+      <button id="pin" class="primary pinbtn" type="button" title="標記目前時間 (P)">標記 (P)</button>
+      <input id="goto" class="grow" type="text" placeholder="跳到 38:05 或 +30 / -10" aria-label="跳到時間">
+    </div>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="showVideo"> 顯示影片畫面</label>
+      <label>剪輯範圍 前 <input id="back" type="number" min="0" max="600" value="20"> 後 <input id="fwd" type="number" min="0" max="600" value="10"> 秒</label>
+      <button id="pop" type="button" hidden>浮出小視窗</button>
+    </div>
+    <div class="pinhead"><strong>標記 <span id="pcount"></span></strong><span><button id="copyAll" type="button">複製全部</button><button id="clearAll" type="button">清空</button></span></div>
+    <ol id="pins" class="pins"></ol>
+    <p class="help">
+      <kbd>空白</kbd> 播放/暫停 · <kbd>←</kbd><kbd>→</kbd> ±5 秒(加 <kbd>Shift</kbd> ±30 秒) · <kbd>J</kbd><kbd>L</kbd> ±10 秒 · <kbd>P</kbd> 標記 · <kbd>↑</kbd><kbd>↓</kbd> 音量 · <kbd>[</kbd><kbd>]</kbd> 速度 · <kbd>M</kbd> 靜音 · <kbd>V</kbd> 顯示/隱藏影片 · <kbd>G</kbd> 跳到時間。<br>
+      快捷鍵只在這個視窗有焦點時有效。標記和上次位置存在這台電腦的瀏覽器裡。
+    </p>
+  </section>
+  </div>
+
+  <div id="vbox" class="vbox off"><div id="yt"></div></div>
+</main>
+
+<script>
+(function(){
+'use strict';
+
+/* pure:start */
+function parseVideoId(input){
+  var s=(input||'').trim();
+  if(/^[\w-]{11}$/.test(s)) return s;
+  var u;
+  try{ u=new URL(s.indexOf('://')>-1?s:'https://'+s); }catch(e){ return null; }
+  var host=u.hostname.replace(/^www\./,'').replace(/^m\./,'');
+  var id=null;
+  if(host==='youtu.be'){ id=u.pathname.slice(1).split('/')[0]; }
+  else if(/(^|\.)youtube(-nocookie)?\.com$/.test(host)){
+    if(u.pathname==='/watch'){ id=u.searchParams.get('v'); }
+    else{ var m=u.pathname.match(/^\/(?:live|embed|shorts|v)\/([\w-]{11})/); if(m) id=m[1]; }
+  }
+  return (id&&/^[\w-]{11}$/.test(id))?id:null;
+}
+function parseTime(v){
+  if(v==null) return null;
+  v=String(v).trim().toLowerCase().replace(/\s+/g,'');
+  if(!v) return null;
+  if(/^\d+(\.\d+)?s?$/.test(v)) return parseFloat(v);
+  var m=v.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s?)?$/);
+  if(m&&(m[1]||m[2]||m[3])) return (+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0);
+  if(v.indexOf(':')>-1){
+    var parts=v.split(':');
+    if(parts.length>3) return null;
+    for(var i=0;i<parts.length;i++){ if(!/^\d+(\.\d+)?$/.test(parts[i])) return null; }
+    return parts.reduce(function(a,p){return a*60+parseFloat(p);},0);
+  }
+  return null;
+}
+function parseUrlStart(input){
+  try{
+    var s=(input||'').trim();
+    var u=new URL(s.indexOf('://')>-1?s:'https://'+s);
+    var t=u.searchParams.get('t')||u.searchParams.get('start');
+    return t?parseTime(t):null;
+  }catch(e){ return null; }
+}
+function pad(n){ return String(n).padStart(2,'0'); }
+function fmt(t){
+  t=Math.max(0,Math.floor(t));
+  var h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60;
+  return h?h+':'+pad(m)+':'+pad(s):m+':'+pad(s);
+}
+/* pure:end */
+
+var $=function(id){ return document.getElementById(id); };
+var msgEl=$('msg'), urlEl=$('url'), panel=$('panel'), host=$('host'), vbox=$('vbox');
+var curEl=$('cur'), durEl=$('dur'), stEl=$('st'), bar=$('bar'), fillEl=$('fill'), thumbEl=$('thumb'), marksEl=$('marks'), tipEl=$('tip');
+var playBtn=$('bplay'), rateEl=$('rate'), volEl=$('vol'), pinBtn=$('pin'), gotoEl=$('goto');
+var showEl=$('showVideo'), backEl=$('back'), fwdEl=$('fwd'), popBtn=$('pop');
+var pinsEl=$('pins'), pcountEl=$('pcount');
+
+function say(t,k){ msgEl.textContent=t||''; msgEl.className='msg'+(k?' '+k:''); }
+
+/* ---------- 儲存 ---------- */
+function ls(k,v){
+  try{
+    if(v===undefined){ var s=localStorage.getItem(k); return s==null?null:JSON.parse(s); }
+    localStorage.setItem(k,JSON.stringify(v));
+  }catch(e){}
+  return null;
+}
+var S=Object.assign({back:20,fwd:10,vol:100,rate:1,show:false},ls('listen.settings')||{});
+function saveS(){ ls('listen.settings',S); }
+
+var vid=null, pins=[], player=null, ready=false, apiReady=false, pending=null;
+var lastDur=0, lastSave=0, lastMarkDur=-1, dragging=false, dragT=0, pipWin=null;
+
+/* ---------- 設定介面 ---------- */
+backEl.value=S.back; fwdEl.value=S.fwd; volEl.value=S.vol; showEl.checked=!!S.show;
+rateEl.value=String(S.rate); if(rateEl.value!==String(S.rate)) rateEl.value='1';
+function applyShow(){ vbox.classList.toggle('off',!showEl.checked); }
+applyShow();
+showEl.addEventListener('change',function(){ S.show=showEl.checked; saveS(); applyShow(); });
+function numVal(el,def){ var n=parseFloat(el.value); return (isFinite(n)&&n>=0)?Math.min(n,600):def; }
+function onRange(){ S.back=numVal(backEl,20); S.fwd=numVal(fwdEl,10); saveS(); renderPins(); }
+backEl.addEventListener('change',onRange); fwdEl.addEventListener('change',onRange);
+rateEl.addEventListener('change',function(){ S.rate=parseFloat(rateEl.value)||1; saveS(); if(ready) try{ player.setPlaybackRate(S.rate); }catch(e){} });
+volEl.addEventListener('input',function(){ setVol(parseInt(volEl.value,10)); });
+function setVol(v){
+  v=Math.max(0,Math.min(100,v)); S.vol=v; volEl.value=v; saveS();
+  if(ready) try{ player.setVolume(v); }catch(e){}
+}
+
+/* ---------- 播放器 ---------- */
+window.onYouTubeIframeAPIReady=function(){
+  apiReady=true;
+  if(pending){ var p=pending; pending=null; build(p.id,p.start); }
+};
+var tag=document.createElement('script');
+tag.src='https://www.youtube.com/iframe_api';
+tag.async=true;
+tag.onerror=function(){ say('無法載入 YouTube 播放器腳本。請確認網路,或是否有擋廣告外掛擋住 youtube.com。','err'); };
+document.head.appendChild(tag);
+
+function build(id,start){
+  ready=false;
+  if(player){ try{ player.destroy(); }catch(e){} player=null; }
+  vbox.innerHTML='<div id="yt"></div>';
+  var vars={playsinline:1,rel:0,iv_load_policy:3,controls:0,disablekb:1,fs:0,autoplay:1,start:Math.floor(start)};
+  if(location.protocol==='http:'||location.protocol==='https:') vars.origin=location.origin;
+  player=new YT.Player('yt',{width:'100%',height:'100%',videoId:id,playerVars:vars,events:{onReady:onReady,onStateChange:onState,onError:onError}});
+}
+function onReady(){
+  ready=true;
+  try{ player.setVolume(S.vol); player.setPlaybackRate(S.rate); }catch(e){}
+  say('已載入。若沒有聲音,按空白鍵播放。','ok');
+  tick();
+}
+function onState(e){
+  var m={1:'播放中',2:'暫停',3:'緩衝中',0:'已結束',5:''};
+  stEl.textContent=m[e.data]||'';
+  playBtn.textContent=(e.data===1||e.data===3)?'⏸':'▶';
+}
+var ERR={2:'影片 ID 無效。',5:'播放器發生錯誤,請重新整理後再試。',100:'找不到這支影片,可能已刪除或設為私人。',101:'影片擁有者不允許嵌入播放。',150:'影片擁有者不允許嵌入播放。',153:'播放器缺少來源資訊(Error 153)。請用 https 網址開啟這個頁面。'};
+function onError(e){ say((ERR[e.data]||('播放器錯誤代碼 '+e.data+'。'))+' 會員限定或還在直播的影片可能無法播放。','err'); }
+
+function dur(){ return lastDur>0?lastDur:0; }
+function curTime(){ try{ return ready?player.getCurrentTime():0; }catch(e){ return 0; } }
+function seek(t){
+  if(!ready) return;
+  t=Math.max(0,t);
+  if(dur()) t=Math.min(t,dur());
+  try{ player.seekTo(t,true); }catch(e){}
+  paint(t);
+}
+function toggle(){
+  if(!ready) return;
+  try{
+    var s=player.getPlayerState();
+    if(s===1||s===3) player.pauseVideo(); else player.playVideo();
+  }catch(e){}
+}
+
+function paint(t){
+  curEl.textContent=fmt(t);
+  var d=dur();
+  durEl.textContent=d?fmt(d):'--:--';
+  var pct=d?Math.min(100,Math.max(0,t/d*100)):0;
+  fillEl.style.width=pct+'%';
+  thumbEl.style.left=pct+'%';
+}
+function tick(){
+  if(!ready) return;
+  var t=curTime();
+  try{ var d=player.getDuration(); if(d>0) lastDur=d; }catch(e){}
+  if(lastDur!==lastMarkDur) renderMarks();
+  if(!dragging) paint(t);
+  var now=Date.now();
+  if(vid&&now-lastSave>5000&&t>0){ lastSave=now; ls('listen.pos.'+vid,Math.floor(t)); }
+}
+setInterval(tick,250);
+window.addEventListener('beforeunload',function(){ if(vid&&ready){ var t=curTime(); if(t>0) ls('listen.pos.'+vid,Math.floor(t)); } });
+
+/* ---------- 載入 ---------- */
+$('form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  var id=parseVideoId(urlEl.value);
+  if(!id){ say('看不出影片 ID。請貼完整的 YouTube 網址。','err'); return; }
+  var urlT=parseUrlStart(urlEl.value);
+  var saved=ls('listen.pos.'+id);
+  var start=0, note='';
+  if(urlT!=null){ start=urlT; }
+  else if(typeof saved==='number'&&saved>5){ start=saved; note='已接續上次位置 '+fmt(saved)+'。'; }
+  vid=id; lastDur=0; lastMarkDur=-1; lastSave=0;
+  ls('listen.last',id);
+  pins=normPins(ls('listen.pins.'+id));
+  renderPins();
+  paint(start);
+  say('載入中…'+note);
+  if(apiReady) build(id,start); else pending={id:id,start:start};
+  try{ var u=new URL(location.href); u.searchParams.set('v',id); u.searchParams.delete('t'); history.replaceState(null,'',u); }catch(e){}
+});
+try{
+  var q=new URLSearchParams(location.search);
+  var qv=q.get('v')||ls('listen.last');
+  if(qv) urlEl.value=qv;
+}catch(e){}
+
+/* ---------- 時間軸 ---------- */
+function posToTime(ev){
+  var r=bar.getBoundingClientRect();
+  var x=Math.min(Math.max(ev.clientX-r.left,0),r.width);
+  return r.width?dur()*x/r.width:0;
+}
+function showTip(ev,t){
+  var r=bar.getBoundingClientRect();
+  tipEl.style.display='block';
+  tipEl.style.left=Math.min(Math.max(ev.clientX-r.left,18),r.width-18)+'px';
+  tipEl.textContent=fmt(t);
+}
+bar.addEventListener('pointerdown',function(ev){
+  if(!ready||!dur()) return;
+  dragging=true;
+  try{ bar.setPointerCapture(ev.pointerId); }catch(e){}
+  dragT=posToTime(ev); paint(dragT); showTip(ev,dragT);
+});
+bar.addEventListener('pointermove',function(ev){
+  if(!ready||!dur()) return;
+  var t=posToTime(ev);
+  if(dragging){ dragT=t; paint(t); }
+  showTip(ev,t);
+});
+function endDrag(ev){
+  if(!dragging) return;
+  dragging=false;
+  seek(dragT);
+}
+bar.addEventListener('pointerup',endDrag);
+bar.addEventListener('pointercancel',function(){ dragging=false; });
+bar.addEventListener('pointerleave',function(){ tipEl.style.display='none'; });
+
+function renderMarks(){
+  lastMarkDur=lastDur;
+  marksEl.textContent='';
+  var d=dur();
+  if(!d) return;
+  pins.forEach(function(p){
+    var m=document.createElement('div');
+    m.className='mark';
+    m.style.left=Math.min(100,p.t/d*100)+'%';
+    marksEl.appendChild(m);
+  });
+}
+
+/* ---------- 標記 ---------- */
+function normPins(a){
+  if(!Array.isArray(a)) return [];
+  return a.filter(function(p){ return p&&typeof p.t==='number'&&isFinite(p.t); })
+          .map(function(p){ return {t:Math.max(0,Math.floor(p.t)),n:String(p.n||'')}; })
+          .sort(function(a,b){ return a.t-b.t; });
+}
+function savePins(){ if(vid) ls('listen.pins.'+vid,pins); }
+function clipUrl(t){
+  var u=new URL('index.html',location.href);
+  u.searchParams.set('v',vid);
+  u.searchParams.set('s',String(Math.max(0,Math.floor(t-S.back))));
+  u.searchParams.set('e',String(Math.floor(t+S.fwd)));
+  return u.href;
+}
+function addPin(){
+  if(!ready||!vid) return;
+  var t=Math.floor(curTime());
+  var dup=pins.some(function(p){ return Math.abs(p.t-t)<2; });
+  if(!dup){
+    pins.push({t:t,n:''});
+    pins.sort(function(a,b){ return a.t-b.t; });
+    savePins(); renderPins();
+  }
+  pinBtn.textContent=(dup?'已有標記 ':'已標記 ')+fmt(t);
+  clearTimeout(addPin.tm);
+  addPin.tm=setTimeout(function(){ pinBtn.textContent='標記 (P)'; },1200);
+}
+function mk(tagName,cls,text){ var e=document.createElement(tagName); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function renderPins(){
+  pinsEl.textContent='';
+  pcountEl.textContent=pins.length?'('+pins.length+')':'';
+  if(!pins.length){
+    var li=mk('li'); li.appendChild(mk('p','empty','聽到想剪的地方,按 P 或「標記」。'));
+    li.style.display='block'; pinsEl.appendChild(li);
+  }
+  pins.forEach(function(p){
+    var li=mk('li');
+    var tb=mk('button','t',fmt(p.t)); tb.type='button'; tb.title='跳到這個時間';
+    tb.addEventListener('click',function(){ seek(p.t); });
+    var inp=mk('input','note'); inp.type='text'; inp.placeholder='備註'; inp.value=p.n||''; inp.setAttribute('aria-label','備註');
+    inp.addEventListener('change',function(){ p.n=inp.value; savePins(); });
+    var a=mk('a','lnk','剪'); a.target='_blank'; a.rel='noopener'; a.title='在 Clips 開啟(前 '+S.back+' 秒、後 '+S.fwd+' 秒)';
+    a.href=vid?clipUrl(p.t):'#';
+    var x=mk('button','x','✕'); x.type='button'; x.title='刪除';
+    x.addEventListener('click',function(){
+      pins=pins.filter(function(q){ return q!==p; });
+      savePins(); renderPins();
+    });
+    li.append(tb,inp,a,x);
+    pinsEl.appendChild(li);
+  });
+  renderMarks();
+}
+function pinsText(){
+  return pins.map(function(p){
+    return fmt(p.t)+'\t'+(p.n||'')+'\thttps://youtu.be/'+vid+'?t='+p.t;
+  }).join('\n');
+}
+function copyText(t,okMsg){
+  var done=function(){ say(okMsg,'ok'); };
+  var fb=function(){
+    var ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }catch(e){ say('無法自動複製。','err'); }
+    ta.remove();
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,fb); else fb();
+}
+pinBtn.addEventListener('click',addPin);
+$('copyAll').addEventListener('click',function(){
+  if(!pins.length){ say('還沒有標記。','err'); return; }
+  copyText(pinsText(),'已複製 '+pins.length+' 個標記。');
+});
+$('clearAll').addEventListener('click',function(){
+  if(!pins.length) return;
+  if(!(pipWin||window).confirm('清空這支影片的 '+pins.length+' 個標記?')) return;
+  pins=[]; savePins(); renderPins();
+});
+
+/* ---------- 其他控制 ---------- */
+$('b10').addEventListener('click',function(){ seek(curTime()-10); });
+$('f10').addEventListener('click',function(){ seek(curTime()+10); });
+playBtn.addEventListener('click',toggle);
+gotoEl.addEventListener('keydown',function(e){
+  if(e.key!=='Enter') return;
+  var v=gotoEl.value.trim();
+  if(!v) return;
+  var rel=/^[+-]/.test(v);
+  var t=parseTime(rel?v.slice(1):v);
+  if(t==null){ say('時間格式不對,例如 38:05、1:02:03、+30。','err'); return; }
+  seek(rel?curTime()+(v[0]==='-'?-t:t):t);
+  gotoEl.value=''; gotoEl.blur();
+});
+panel.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('button');
+  if(b) setTimeout(function(){ b.blur(); },0);
+});
+
+/* ---------- 快捷鍵 ---------- */
+function stepRate(d){
+  var opts=Array.prototype.map.call(rateEl.options,function(o){ return o.value; });
+  var i=opts.indexOf(rateEl.value);
+  i=Math.max(0,Math.min(opts.length-1,i+d));
+  rateEl.value=opts[i];
+  rateEl.dispatchEvent(new Event('change'));
+}
+function onKey(e){
+  var tg=e.target, tn=tg&&tg.tagName;
+  var typing=tn==='TEXTAREA'||tn==='SELECT'||(tn==='INPUT'&&tg.type!=='checkbox'&&tg.type!=='range');
+  if(typing){ if(e.key==='Escape') tg.blur(); return; }
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  var k=e.key.length===1?e.key.toLowerCase():e.key, used=true;
+  switch(k){
+    case ' ': toggle(); break;
+    case 'ArrowLeft': seek(curTime()-(e.shiftKey?30:5)); break;
+    case 'ArrowRight': seek(curTime()+(e.shiftKey?30:5)); break;
+    case 'j': seek(curTime()-10); break;
+    case 'l': seek(curTime()+10); break;
+    case 'p': addPin(); break;
+    case 'ArrowUp': setVol(S.vol+5); break;
+    case 'ArrowDown': setVol(S.vol-5); break;
+    case '[': stepRate(-1); break;
+    case ']': stepRate(1); break;
+    case 'm': try{ if(player.isMuted()) player.unMute(); else player.mute(); }catch(err){} break;
+    case 'v': showEl.checked=!showEl.checked; showEl.dispatchEvent(new Event('change')); break;
+    case 'g': e.preventDefault(); gotoEl.focus(); break;
+    default: used=false;
+  }
+  if(used) e.preventDefault();
+}
+document.addEventListener('keydown',onKey);
+
+/* ---------- 浮動小視窗(Document Picture-in-Picture,Chrome 116+) ---------- */
+if(window.documentPictureInPicture&&window.documentPictureInPicture.requestWindow){
+  popBtn.hidden=false;
+  popBtn.addEventListener('click',function(){
+    if(pipWin){ pipWin.close(); return; }
+    window.documentPictureInPicture.requestWindow({width:420,height:580}).then(function(w){
+      pipWin=w;
+      document.querySelectorAll('style').forEach(function(s){ w.document.head.appendChild(s.cloneNode(true)); });
+      w.document.documentElement.lang='zh-Hant';
+      w.document.title='Listen';
+      w.document.body.className='pip';
+      w.document.body.appendChild(panel);
+      w.document.addEventListener('keydown',onKey);
+      popBtn.textContent='收回視窗';
+      w.addEventListener('pagehide',function(){
+        pipWin=null;
+        host.appendChild(panel);
+        popBtn.textContent='浮出小視窗';
+      });
+    }).catch(function(err){ say('無法開啟浮動視窗:'+((err&&err.message)||err),'err'); });
+  });
+}
+
+renderPins();
+})();
+</script>
+</body>
+</html>
